@@ -180,6 +180,8 @@ class ReminderEditor:
         f = NSTextField.alloc().initWithFrame_(NSMakeRect(x, y1, w, h))
         f.setBezeled_(True)
         f.setDrawsBackground_(True)
+        f.setBackgroundColor_(NSColor.whiteColor())
+        f.setTextColor_(NSColor.blackColor())
         f.setEditable_(True)
         f.setSelectable_(True)
         f.setFont_(NSFont.systemFontOfSize_(14))

@@ -93,6 +93,8 @@ class BearPet:
         self.chat = chat.ChatClient(self)
         self.chat_window = None
         self.chat_open = False
+        self.chat_waiting = False
+        self._chat_wait_t = 0.0
 
         self.stats: dict = self._load_stats()
         self.feed_panel = None
@@ -612,6 +614,15 @@ class BearPet:
         if self.chat_window:
             self.chat_window.close()
 
+    def begin_chat_wait(self):
+        self.chat_waiting = True
+        self._chat_wait_t = 0.0
+        self.brain.begin_waiting()
+
+    def end_chat_wait(self, text: str):
+        self.chat_waiting = False
+        self.brain.end_waiting(text, min_show=3.0)
+
     def toggle_quiet(self):
         self.quiet_on = not self.quiet_on
         self.store.quiet = self.quiet if self.quiet_on else ("00:00", "00:00")
@@ -704,6 +715,8 @@ class BearPet:
     def update(self, dt: float):
         self.brain.tick(dt)
         self.advance_animation(dt)
+        if self.chat_waiting:
+            self._chat_wait_t += dt
         now = time.perf_counter()
         if getattr(self, "_last_state", None) != self.brain.state:
             self._last_state = self.brain.state
@@ -1029,7 +1042,10 @@ class BearPet:
             img = art.render_bear(self.pose())
         if self.feeding is not None:
             img = food.render_overlay(img, self.feeding, None)
-        if self.brain.speech:
+        if self.chat_waiting:
+            img = art.draw_thinking_bubble(img, self._chat_wait_t,
+                                           bottom=self._bubble_bottom())
+        elif self.brain.speech:
             img = art.draw_bubble(img, self.brain.speech, self.brain.speech_alpha(),
                                   bottom=self._bubble_bottom())
         self.win.blit(img, int(round(self.x)), int(round(self.y)))
@@ -1120,8 +1136,7 @@ class BearPet:
 
 class Menu:
 
-    ITEMS = (("说句话", "say"), ("聊聊", "chat"), ("敲会儿键盘", "work"),
-             ("躺一会儿", "sleep"), ("投喂", "feed"), ("换装", "dress"),
+    ITEMS = (("聊聊", "chat"), ("投喂", "feed"), ("换装", "dress"),
              ("大小", "size"), ("提醒", "remind"), ("退出", "quit"))
     W = 150
     ROW = 36

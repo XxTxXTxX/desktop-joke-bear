@@ -443,11 +443,9 @@ class ChatWindow:
 
     def _on_reply(self, reply):
         self._render()
-        self.pet.brain.say(reply, 5.0)
 
     def _on_error(self, msg):
         self._render()
-        self.pet.brain.say(msg, 3.0)
 
     def open(self, near_x: float, near_y: float):
         left, top, right, bottom = W.work_area(self.pet.win.hwnd)

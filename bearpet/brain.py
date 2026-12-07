@@ -33,6 +33,8 @@ class Brain:
         self.speech_age = 0.0
         self.speech_dur = 0.0
         self.speech_priority = False
+        self.waiting = False
+        self.speech_guard = 0.0
         self._speech_next = self.rng.uniform(4.0, 9.0)
         self._recent: list[str] = []
 
@@ -47,6 +49,8 @@ class Brain:
         self.speech_priority = priority
 
     def say_rand(self, pool: list[str], dur: float | None = None):
+        if self.waiting or self.speech_guard > 0.0:
+            return
         if self.speech and self.speech_priority:
             return
         if not pool:
@@ -57,6 +61,23 @@ class Brain:
         del self._recent[:-4]
         self.say(text, dur)
 
+    def begin_waiting(self):
+        """开始等 AI 回复：清空当前台词，随机话术全部暂停。"""
+        self.waiting = True
+        self.speech = None
+        self.speech_age = 0.0
+        self.speech_dur = 0.0
+        self.speech_priority = False
+        self.speech_guard = 0.0
+
+    def end_waiting(self, text: str, min_show: float = 3.0):
+        """AI 回复到达：至少显示 min_show 秒，期间不许随机话术覆盖。"""
+        self.waiting = False
+        dur = max(min_show, max(2.6, 1.1 + 0.11 * len(text)))
+        self.say(text, dur, priority=True)
+        self.speech_guard = dur + 0.4
+        self._speech_next = max(self._speech_next, 4.0)
+
     def speech_alpha(self) -> float:
         if not self.speech:
             return 0.0
@@ -65,6 +86,8 @@ class Brain:
         return max(0.0, min(a_in, a_out))
 
     def tick(self, dt: float):
+        if self.speech_guard > 0.0:
+            self.speech_guard = max(0.0, self.speech_guard - dt)
         if self.speech:
             self.speech_age += dt
             if self.speech_age >= self.speech_dur:

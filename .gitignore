@@ -1,5 +1,8 @@
 # 运行期状态，绝不能进仓库
 .bear.json
+.bear.json.tmp
+.bear_memory.json
+.bear_memory.json.tmp
 .reminders.json
 .remote_state.json
 .bear.pid

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
@@ -292,6 +293,93 @@ def _font(size: int):
     return f
 
 
+_EMOJI_FONT_PATHS = [
+    "/System/Library/Fonts/Apple Color Emoji.ttc",
+    r"C:\Windows\Fonts\seguiemj.ttf",
+]
+_EMOJI_FONT_CACHE: dict = {}
+_EMOJI_GLYPH_CACHE: dict = {}
+
+
+def _emoji_font():
+    if "f" in _EMOJI_FONT_CACHE:
+        return _EMOJI_FONT_CACHE["f"]
+    path = next((p for p in _EMOJI_FONT_PATHS if os.path.exists(p)), None)
+    f = None
+    if path:
+        for strike in (64, 96, 160, 52, 48, 40, 32, 20):
+            try:
+                f = ImageFont.truetype(path, strike)
+                break
+            except Exception:
+                continue
+    _EMOJI_FONT_CACHE["f"] = f
+    return f
+
+
+def _is_emoji_char(ch: str) -> bool:
+    o = ord(ch)
+    return (0x1F000 <= o <= 0x1FAFF or 0x2600 <= o <= 0x27BF or
+            0x2B00 <= o <= 0x2BFF or 0x2300 <= o <= 0x23FF or
+            o in (0xFE0F, 0xFE0E, 0x200D, 0x20E3) or
+            0x1F3FB <= o <= 0x1F3FF)
+
+
+def _emoji_run_image(run: str, size: int):
+    """把一段连续 emoji 渲染成彩色位图（高度约为 size）。"""
+    ef = _emoji_font()
+    if ef is None:
+        return None
+    key = (run, size)
+    got = _EMOJI_GLYPH_CACHE.get(key)
+    if got is not None:
+        return got
+    try:
+        strike = int(getattr(ef, "size", 64) or 64)
+        canvas = Image.new("RGBA", (max(strike, len(run) * strike + strike),
+                                    strike * 2), (0, 0, 0, 0))
+        d = ImageDraw.Draw(canvas)
+        d.text((strike // 2, strike // 2), run, font=ef, embedded_color=True)
+        bb = canvas.getbbox()
+        if not bb:
+            got = False
+        else:
+            g = canvas.crop(bb)
+            h = max(1, size)
+            w = max(1, int(round(g.width * h / g.height)))
+            got = g.resize((w, h), Image.LANCZOS)
+    except Exception:
+        got = False
+    _EMOJI_GLYPH_CACHE[key] = got
+    return got or None
+
+
+def _draw_line(layer: Image.Image, x: float, y: float, line: str,
+               font, size: int, fill, lh: int = 22) -> None:
+    """逐段绘制一行：普通字用中文字体，emoji 用彩色字体。"""
+    d = ImageDraw.Draw(layer)
+    i, n = 0, len(line)
+    while i < n:
+        emoji = _is_emoji_char(line[i])
+        j = i
+        while j < n and _is_emoji_char(line[j]) == emoji:
+            j += 1
+        run = line[i:j]
+        width = font.getlength(run)
+        if emoji:
+            glyph = _emoji_run_image(run, size)
+            if glyph is not None:
+                gy = int(y + (lh - glyph.height) / 2)
+                layer.alpha_composite(glyph, (int(round(x)), gy))
+            else:
+                d.text((x, y), run, font=font, fill=fill)
+        else:
+            d.text((x, y), run, font=font, fill=fill)
+        x += width
+        i = j
+
+
+
 def _wrap(text: str, font, max_w: float) -> list[str]:
     lines, cur = [], ""
     for ch in text:
@@ -332,10 +420,39 @@ def draw_bubble(img: Image.Image, text: str, alpha: float = 1.0,
 
     for i, l in enumerate(lines):
         lw = font.getlength(l)
-        d.text(((W - lw) / 2.0, by + pad_y + i * lh), l, font=font, fill=(58, 30, 12, 255))
+        _draw_line(layer, (W - lw) / 2.0, by + pad_y + i * lh, l, font, 16,
+                   (58, 30, 12, 255))
 
     if alpha < 0.999:
         layer.putalpha(layer.getchannel("A").point(lambda v: int(v * alpha)))
+    return Image.alpha_composite(img, layer)
+
+
+def draw_thinking_bubble(img: Image.Image, t: float,
+                         bottom: float | None = None) -> Image.Image:
+    """等待 AI 回复时的气泡：一个旋转的小圈 + 三个点。"""
+    bw, bh = 92, 46
+    bx = (W - bw) / 2.0
+    by = max(4.0, (BUBBLE_BOTTOM if bottom is None else bottom) - bh)
+
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.rounded_rectangle([bx, by, bx + bw, by + bh], radius=13,
+                        fill=BUBBLE_BG, outline=OUTLINE, width=2)
+    tx = W / 2.0
+    d.polygon([(tx - 8, by + bh), (tx + 8, by + bh), (tx, by + bh + 13)],
+              fill=BUBBLE_BG, outline=OUTLINE, width=2)
+    d.rectangle([tx - 7, by + bh - 5, tx + 7, by + bh + 1], fill=BUBBLE_BG)
+
+    cy = by + bh / 2.0
+    cx = bx + 26
+    r = 9
+    start = (t * 300.0) % 360.0
+    d.arc([cx - r, cy - r, cx + r, cy + r], start=start, end=start + 270.0,
+          fill=(120, 84, 44, 255), width=3)
+    for i in range(3):
+        px = bx + 50 + i * 12
+        d.ellipse([px - 3, cy - 3, px + 3, cy + 3], fill=(120, 84, 44, 255))
     return Image.alpha_composite(img, layer)
 
 
